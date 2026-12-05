@@ -25,6 +25,8 @@ type Props = {
   onActiveProjectDeleted?: (project: CloudProjectRow) => void
   registerDeleteActive?: (fn: ((target: CloudProjectRow) => Promise<void>) | null) => void
   registerQuickSave?: (fn: ((requestedName: string) => Promise<void>) | null) => void
+  saveAsRequestKey?: number
+  onUserChange?: (email: string | null) => void
   onImportLocal?: () => void
   onOpenRequested?: () => void
   onNotice?: (message: string) => void
@@ -51,7 +53,7 @@ const configuration = (() => {
 
 export default function CloudProjects({
   open, onClose, name, resetKey, saveProject, openProject, newProject,
-  onActiveProjectChange, onActiveProjectDeleted, registerDeleteActive, registerQuickSave, onImportLocal, onOpenRequested, onNotice,
+  onActiveProjectChange, onActiveProjectDeleted, registerDeleteActive, registerQuickSave, saveAsRequestKey, onUserChange, onImportLocal, onOpenRequested, onNotice,
 }: Props) {
   const client = configuration.client
   const [session, setSession] = useState<Session | null>(null)
@@ -67,8 +69,10 @@ export default function CloudProjects({
   const dialog = useRef<HTMLElement>(null)
   const onActiveProjectChangeRef = useRef(onActiveProjectChange)
   const onActiveProjectDeletedRef = useRef(onActiveProjectDeleted)
+  const onUserChangeRef = useRef(onUserChange)
   onActiveProjectChangeRef.current = onActiveProjectChange
   onActiveProjectDeletedRef.current = onActiveProjectDeleted
+  onUserChangeRef.current = onUserChange
 
   useEffect(() => {
     if (!open) {
@@ -126,7 +130,14 @@ export default function CloudProjects({
     setProjects([])
     setDeleteTarget(null)
     setDeleteError('')
-  }, [session?.user.id])
+    onUserChangeRef.current?.(session?.user.email ?? null)
+  }, [session?.user.id, session?.user.email])
+
+  useEffect(() => {
+    if (open && saveAsRequestKey && session) {
+      setCopyName(name)
+    }
+  }, [open, saveAsRequestKey, session, name])
 
   useEffect(() => { setCurrent(null) }, [resetKey])
 

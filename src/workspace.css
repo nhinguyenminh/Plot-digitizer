@@ -1413,6 +1413,91 @@
   cursor: not-allowed;
 }
 
+.export-menu button.menu-item-icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.export-menu button.menu-danger {
+  color: #f87171;
+}
+
+.export-menu button.menu-danger:hover:not(:disabled),
+.export-menu button.menu-danger:focus-visible {
+  background: rgba(248, 113, 113, 0.14);
+  color: #fca5a5;
+}
+
+.export-menu .menu-divider {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--line);
+}
+
+.export-menu .menu-section-label {
+  padding: 4px 10px 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.top-split {
+  position: relative;
+  display: flex;
+  z-index: 20;
+}
+
+.top-split .top-split-main {
+  border-radius: 8px 0 0 8px;
+}
+
+.top-split .top-split-toggle {
+  border-radius: 0 8px 8px 0;
+  border-left: 0;
+  padding: 7px 7px;
+}
+
+.top-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 155px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.top-account:hover {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.top-account span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-account-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+
+.top-account-dot.online {
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.2);
+}
+
 @media (max-width: 1150px) and (min-width: 901px) {
   .workspace { grid-template-columns: 184px minmax(290px, 1fr) 292px; }
 }

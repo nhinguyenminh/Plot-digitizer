@@ -261,7 +261,9 @@ export default function App() {
   const [showTable, setShowTable] = useState(false)
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState(false)
-  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [topMenu, setTopMenu] = useState<'file' | 'save' | 'export' | null>(null)
+  const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null)
+  const [saveAsRequestKey, setSaveAsRequestKey] = useState(0)
   const [learningLoading, setLearningLoading] = useState(true)
   const [learningWorking, setLearningWorking] = useState(false)
   const [learningState, setLearningState] = useState<LearningState | null>(null)
@@ -306,6 +308,10 @@ export default function App() {
     quickSaveCloudRef.current = fn
   }, [])
   const chartTabList = useRef<HTMLDivElement>(null)
+  const fileMenu = useRef<HTMLDivElement>(null)
+  const fileMenuButton = useRef<HTMLButtonElement>(null)
+  const saveMenu = useRef<HTMLDivElement>(null)
+  const saveMenuButton = useRef<HTMLButtonElement>(null)
   const exportMenu = useRef<HTMLDivElement>(null)
   const exportMenuButton = useRef<HTMLButtonElement>(null)
   const openImageRef = useRef<(file?: File) => void>(() => undefined)
@@ -414,17 +420,19 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!exportMenuOpen) return
+    if (!topMenu) return
+    const activeContainer = topMenu === 'file' ? fileMenu : topMenu === 'save' ? saveMenu : exportMenu
+    const activeTrigger = topMenu === 'file' ? fileMenuButton : topMenu === 'save' ? saveMenuButton : exportMenuButton
     const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && !exportMenu.current?.contains(event.target)) setExportMenuOpen(false)
+      if (event.target instanceof Node && !activeContainer.current?.contains(event.target)) setTopMenu(null)
     }
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.stopPropagation(); setExportMenuOpen(false); exportMenuButton.current?.focus() }
+      if (event.key === 'Escape') { event.stopPropagation(); setTopMenu(null); activeTrigger.current?.focus() }
     }
     document.addEventListener('pointerdown', dismiss)
     document.addEventListener('keydown', handleKey)
     return () => { document.removeEventListener('pointerdown', dismiss); document.removeEventListener('keydown', handleKey) }
-  }, [exportMenuOpen])
+  }, [topMenu])
 
   useEffect(() => { setBrushMarks([]) }, [imageUrl, sourceImageUrl])
   useEffect(() => { setRotationPreview(null) }, [sourceImageUrl])
@@ -2295,7 +2303,7 @@ export default function App() {
     history.current = null
     setHistoryAvailability({ undo: false, redo: false })
     setShowTable(false)
-    setExportMenuOpen(false)
+    setTopMenu(null)
     applyProject(fresh)
     if (detachCloud) {
       setActiveCloudProject(null)
@@ -2424,30 +2432,119 @@ export default function App() {
         <a className="brand" href="#" aria-label="Plotline home"><span className="brand-mark"><span /><span /><span /></span><span>plotline</span><span className="brand-divider" /><span className="brand-subtitle">DIGITIZER</span></a>
         <div className="project-name"><span className="project-file-icon"><FileImage size={14} /></span><input aria-label="Project name" value={projectName} onChange={(event) => setProjectName(event.target.value)} /><span className="saved-status" title={activeCloudProject ? `Saved on OneDrive as "${activeCloudProject.name}"` : 'Not yet saved to OneDrive'}><span /> {activeCloudProject ? 'OneDrive' : 'Local draft'}</span></div>
         <div className="top-actions" inert={Boolean(rotationPreview)}>
-          <button className="top-quiet" disabled={projectBusy} onClick={() => { startNewProject() }}><FilePlus2 size={15} /> New</button>
-          <button className="top-quiet" disabled={projectBusy} title="Open or manage projects on OneDrive" onClick={() => setCloudOpen(true)}><FolderOpen size={15} /> Open</button>
-          <button
-            className="top-quiet"
-            disabled={Boolean(preprocessing || loading || gridDetecting || exporting || deletingProject)}
-            title="Save project to OneDrive under your profile"
-            onClick={() => {
-              if (quickSaveCloudRef.current) void quickSaveCloudRef.current(projectName)
-              else setCloudOpen(true)
-            }}
-          >
-            <Save size={15} /> Save
-          </button>
-          <button className="top-quiet" disabled={projectBusy} title="Import a .json project file from your computer" onClick={() => projectInput.current?.click()}><Upload size={15} /> Import</button>
-          <button className="top-quiet top-danger" disabled={projectBusy} onClick={requestDeleteProject} title={activeCloudProject ? `Delete OneDrive project "${activeCloudProject.name}"` : 'Delete current project'}><Trash2 size={15} /> Delete</button>
+          <div className="top-split" ref={fileMenu}>
+            <button
+              ref={fileMenuButton}
+              className="top-quiet"
+              aria-expanded={topMenu === 'file'}
+              aria-controls="file-actions-menu"
+              disabled={projectBusy}
+              onClick={() => setTopMenu((m) => (m === 'file' ? null : 'file'))}
+            >
+              <FolderOpen size={15} /> File <ChevronDown size={13} />
+            </button>
+            {topMenu === 'file' && (
+              <div className="export-menu" id="file-actions-menu">
+                <div className="menu-section-label">OneDrive workspace</div>
+                <button className="menu-item-icon" disabled={projectBusy} onClick={() => { setTopMenu(null); startNewProject() }}>
+                  <FilePlus2 size={14} /> New project
+                </button>
+                <button className="menu-item-icon" disabled={projectBusy} onClick={() => { setTopMenu(null); setCloudOpen(true) }}>
+                  <Cloud size={14} /> Open from OneDrive…
+                </button>
+                <div className="menu-divider" />
+                <div className="menu-section-label">Local file (.json)</div>
+                <button className="menu-item-icon" disabled={projectBusy} onClick={() => { setTopMenu(null); projectInput.current?.click() }}>
+                  <Upload size={14} /> Import project (.json)
+                </button>
+                <button
+                  className="menu-item-icon"
+                  disabled={Boolean(preprocessing || loading || gridDetecting || exporting || deletingProject)}
+                  onClick={() => { setTopMenu(null); void exportProject() }}
+                >
+                  <ArrowDownToLine size={14} /> Export project (.json)
+                </button>
+                <div className="menu-divider" />
+                <button className="menu-item-icon menu-danger" disabled={projectBusy} onClick={() => { setTopMenu(null); requestDeleteProject() }}>
+                  <Trash2 size={14} /> Delete project
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="top-split" ref={saveMenu}>
+            <button
+              className="top-quiet top-split-main"
+              disabled={Boolean(preprocessing || loading || gridDetecting || exporting || deletingProject)}
+              title="Save project to OneDrive under your profile"
+              onClick={() => {
+                setTopMenu(null)
+                if (quickSaveCloudRef.current) void quickSaveCloudRef.current(projectName)
+                else setCloudOpen(true)
+              }}
+            >
+              <Save size={15} /> Save
+            </button>
+            <button
+              ref={saveMenuButton}
+              className="top-quiet top-split-toggle"
+              aria-label="Save options"
+              aria-expanded={topMenu === 'save'}
+              aria-controls="save-actions-menu"
+              disabled={Boolean(preprocessing || loading || gridDetecting || exporting || deletingProject)}
+              onClick={() => setTopMenu((m) => (m === 'save' ? null : 'save'))}
+            >
+              <ChevronDown size={14} />
+            </button>
+            {topMenu === 'save' && (
+              <div className="export-menu" id="save-actions-menu">
+                <button
+                  className="menu-item-icon"
+                  onClick={() => {
+                    setTopMenu(null)
+                    if (quickSaveCloudRef.current) void quickSaveCloudRef.current(projectName)
+                    else setCloudOpen(true)
+                  }}
+                >
+                  <Save size={14} /> Save to OneDrive
+                </button>
+                <button
+                  className="menu-item-icon"
+                  onClick={() => {
+                    setTopMenu(null)
+                    setSaveAsRequestKey((k) => k + 1)
+                    setCloudOpen(true)
+                  }}
+                >
+                  <Cloud size={14} /> Save as new project…
+                </button>
+                <div className="menu-divider" />
+                <button className="menu-item-icon" onClick={() => { setTopMenu(null); void exportProject() }}>
+                  <ArrowDownToLine size={14} /> Export project (.json)
+                </button>
+              </div>
+            )}
+          </div>
+
           <div className="export-control" ref={exportMenu}>
-            <button className="export-top export-main" onClick={() => { setExportMenuOpen(false); void exportExcel() }} disabled={projectBusy}><FileSpreadsheet size={15} /> Export Excel</button>
-            <button ref={exportMenuButton} className="export-top export-toggle" aria-label="Other export formats" aria-expanded={exportMenuOpen} aria-controls="export-formats" disabled={projectBusy} onClick={() => setExportMenuOpen((open) => !open)}><ChevronDown size={15} /></button>
-            {exportMenuOpen && <div className="export-menu" id="export-formats">
-              <button disabled={Boolean(preprocessing || loading || gridDetecting || exporting || deletingProject)} onClick={() => { setExportMenuOpen(false); void exportProject() }}>Export project (.json)</button>
-              <button disabled={projectBusy || !activeDataset?.points.length} onClick={() => { setExportMenuOpen(false); exportDataset(activeDataset, 'csv') }}>CSV · current dataset</button>
-              <button disabled={projectBusy} onClick={() => { setExportMenuOpen(false); exportAllJson() }}>JSON · current chart</button>
+            <button className="export-top export-main" onClick={() => { setTopMenu(null); void exportExcel() }} disabled={projectBusy}><FileSpreadsheet size={15} /> Export Excel</button>
+            <button ref={exportMenuButton} className="export-top export-toggle" aria-label="Other export formats" aria-expanded={topMenu === 'export'} aria-controls="export-formats" disabled={projectBusy} onClick={() => setTopMenu((m) => (m === 'export' ? null : 'export'))}><ChevronDown size={15} /></button>
+            {topMenu === 'export' && <div className="export-menu" id="export-formats">
+              <div className="menu-section-label">Digitized data</div>
+              <button disabled={projectBusy || !activeDataset?.points.length} onClick={() => { setTopMenu(null); exportDataset(activeDataset, 'csv') }}>CSV · current dataset</button>
+              <button disabled={projectBusy} onClick={() => { setTopMenu(null); exportAllJson() }}>JSON · current chart</button>
             </div>}
           </div>
+
+          <button
+            className="top-account"
+            disabled={projectBusy}
+            title={cloudUserEmail ? `Signed in as ${cloudUserEmail} · Click to open OneDrive projects` : 'Sign in with HCNL account to use OneDrive'}
+            onClick={() => { setTopMenu(null); setCloudOpen(true) }}
+          >
+            <span className={`top-account-dot ${cloudUserEmail ? 'online' : ''}`} />
+            <span>{cloudUserEmail ? cloudUserEmail.split('@')[0] : 'Sign in'}</span>
+          </button>
         </div>
       </header>
 
@@ -2915,6 +3012,8 @@ export default function App() {
         onActiveProjectDeleted={handleActiveCloudProjectDeleted}
         registerDeleteActive={registerDeleteActive}
         registerQuickSave={registerQuickSave}
+        saveAsRequestKey={saveAsRequestKey}
+        onUserChange={setCloudUserEmail}
         onImportLocal={() => { setCloudOpen(false); projectInput.current?.click() }}
         onOpenRequested={() => setCloudOpen(true)}
         onNotice={(msg) => showNotice(msg)}
