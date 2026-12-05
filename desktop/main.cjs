@@ -45,7 +45,7 @@ app.whenReady().then(() => {
     const supabaseAuth = cloudOrigin && url.origin === cloudOrigin && details.resourceType === 'xhr'
       && (url.pathname.startsWith('/auth/v1/') || url.pathname === '/rest/v1/plotline_projects' || url.pathname.startsWith('/rest/v1/rpc/plotline_'))
     const hubStorage = hubOrigin && url.origin === hubOrigin && details.resourceType === 'xhr'
-      && url.pathname.startsWith('/api/apps-storage/plot-digitizer/')
+      && url.pathname.startsWith('/api/apps-storage/')
     callback({ cancel: !local && !supabaseAuth && !hubStorage })
   })
 

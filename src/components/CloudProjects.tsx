@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import type { Session } from '@supabase/supabase-js'
 import { Trash2 } from 'lucide-react'
 import { DEFAULT_HUB_API_URL, readOnlineLearningConfig } from '../lib/online-learning'
+import { consumeSsoTicketFromUrl } from '../lib/sso-handoff'
 import {
   deleteHubCloudProject,
   getHubCloudProject,
@@ -79,11 +80,37 @@ export default function CloudProjects({
   useEffect(() => {
     if (!client) return
     let active = true
-    void client.auth.getSession().then(({ data, error }) => {
+    const initAuth = async () => {
+      try {
+        const sso = await consumeSsoTicketFromUrl(configuration.hubUrl)
+        if (!active) return
+        if (sso) {
+          const { data, error } = await client.auth.setSession({
+            access_token: sso.access_token,
+            refresh_token: sso.refresh_token,
+          })
+          if (!active) return
+          if (error) {
+            setMessage(error.message)
+          } else {
+            setSession(data.session)
+            setMessage(`Signed in via HCNL Admin Hub (${sso.user.email}).`)
+            return
+          }
+        }
+      } catch (error) {
+        if (active) {
+          setMessage(error instanceof Error ? error.message : 'HCNL SSO login failed.')
+        }
+      }
+
+      const { data, error } = await client.auth.getSession()
       if (!active) return
       if (error) setMessage(error.message)
       else setSession(data.session)
-    })
+    }
+
+    void initAuth()
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, next) => {
       if (active) setSession(next)
     })
