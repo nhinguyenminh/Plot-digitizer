@@ -13,14 +13,19 @@ app.setName('Plot Digitizer')
 app.whenReady().then(() => {
   const root = path.join(app.getAppPath(), 'dist')
   let cloudOrigin = null
+  let hubOrigin = 'https://hcnl-admin-hub.vercel.app'
+  const parseSafeOrigin = (raw, label) => {
+    if (!raw) return null
+    const parsed = new URL(raw)
+    if ((parsed.protocol === 'https:' || (parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname)))
+      && !parsed.username && !parsed.password && !parsed.search && !parsed.hash && parsed.pathname === '/') return parsed.origin
+    console.error(`Invalid ${label} in desktop cloud configuration.`)
+    return null
+  }
   try {
-    const { url } = JSON.parse(fs.readFileSync(path.join(root, 'desktop-cloud.json'), 'utf8'))
-    if (url) {
-      const parsed = new URL(url)
-      if ((parsed.protocol === 'https:' || (parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname)))
-        && !parsed.username && !parsed.password && !parsed.search && !parsed.hash && parsed.pathname === '/') cloudOrigin = parsed.origin
-      else console.error('Invalid Supabase URL in desktop cloud configuration.')
-    }
+    const { url, hubUrl } = JSON.parse(fs.readFileSync(path.join(root, 'desktop-cloud.json'), 'utf8'))
+    cloudOrigin = parseSafeOrigin(url, 'Supabase URL')
+    if (hubUrl) hubOrigin = parseSafeOrigin(hubUrl, 'Hub API URL') || hubOrigin
   } catch (error) {
     console.error('Could not read desktop cloud configuration:', error)
   }
@@ -37,9 +42,11 @@ app.whenReady().then(() => {
   session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
     const url = new URL(details.url)
     const local = ['plotline:', 'file:', 'data:', 'blob:', 'devtools:'].includes(url.protocol)
-    const cloud = cloudOrigin && url.origin === cloudOrigin && details.resourceType === 'xhr'
+    const supabaseAuth = cloudOrigin && url.origin === cloudOrigin && details.resourceType === 'xhr'
       && (url.pathname.startsWith('/auth/v1/') || url.pathname === '/rest/v1/plotline_projects' || url.pathname.startsWith('/rest/v1/rpc/plotline_'))
-    callback({ cancel: !local && !cloud })
+    const hubStorage = hubOrigin && url.origin === hubOrigin && details.resourceType === 'xhr'
+      && url.pathname.startsWith('/api/apps-storage/plot-digitizer/')
+    callback({ cancel: !local && !supabaseAuth && !hubStorage })
   })
 
   const window = new BrowserWindow({
