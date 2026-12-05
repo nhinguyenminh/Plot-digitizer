@@ -24,6 +24,9 @@ type Props = {
   onActiveProjectChange?: (project: CloudProjectRow | null) => void
   onActiveProjectDeleted?: (project: CloudProjectRow) => void
   registerDeleteActive?: (fn: ((target: CloudProjectRow) => Promise<void>) | null) => void
+  registerQuickSave?: (fn: ((requestedName: string) => Promise<void>) | null) => void
+  onOpenRequested?: () => void
+  onNotice?: (message: string) => void
 }
 
 const configuration = (() => {
@@ -47,7 +50,7 @@ const configuration = (() => {
 
 export default function CloudProjects({
   open, onClose, name, resetKey, saveProject, openProject, newProject,
-  onActiveProjectChange, onActiveProjectDeleted, registerDeleteActive,
+  onActiveProjectChange, onActiveProjectDeleted, registerDeleteActive, registerQuickSave, onOpenRequested, onNotice,
 }: Props) {
   const client = configuration.client
   const [session, setSession] = useState<Session | null>(null)
@@ -179,8 +182,10 @@ export default function CloudProjects({
     setBusy(true); setMessage('')
     try { await action() }
     catch (error) {
-      setMessage(error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
-        ? error.message : 'Cloud operation failed.')
+      const errMsg = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+        ? error.message : 'Cloud operation failed.'
+      setMessage(errMsg)
+      if (!open) onNotice?.(errMsg)
     }
     finally { setBusy(false) }
   }
@@ -196,19 +201,29 @@ export default function CloudProjects({
   })
 
   const save = (saveAs: boolean, requested: string) => run(async () => {
-    if (!client || !session) throw new Error('Sign in before saving.')
+    if (!client || !session) {
+      setMessage('Sign in to save this project to your OneDrive profile.')
+      onOpenRequested?.()
+      return
+    }
     const projectName = requested.trim()
     if (!projectName || projectName.length > 200) throw new Error('Project name must contain 1–200 characters.')
     const rows = await listProjects()
     const target = saveAs || !current ? rows.find((row) => row.name === projectName) : current
-    if (target && !window.confirm(`Overwrite cloud project "${target.name}"? This replaces its saved data.`)) return
+    if (target && !window.confirm(`Overwrite cloud project "${target.name}" on OneDrive? This replaces its saved data.`)) return
+    setMessage('Uploading project to OneDrive…')
+    onNotice?.(`Saving "${projectName}" to OneDrive…`)
     const saved = await saveProject(projectName, async (project) => {
       const token = await getAccessToken()
-      setCurrent(await writeHubCloudProject(configuration.hubUrl, token, projectName, project, target))
+      setCurrent(await writeHubCloudProject(configuration.hubUrl, token, projectName, project, target, (pct) => {
+        setMessage(`Uploading "${projectName}" to OneDrive… ${pct}%`)
+      }))
     })
     if (saved) {
       setCopyName(null)
-      setMessage(`Saved "${projectName}" to OneDrive (HCNL Hub).`)
+      const doneMsg = `Saved "${projectName}" to OneDrive.`
+      setMessage(doneMsg)
+      onNotice?.(doneMsg)
       try { await listProjects() }
       catch (error) {
         const detail = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : 'Unknown error'
@@ -217,14 +232,35 @@ export default function CloudProjects({
     }
   })
 
+  const quickSaveRef = useRef<(requestedName: string) => Promise<void>>(async () => {})
+  quickSaveRef.current = async (requestedName: string) => {
+    if (!client || !session) {
+      setMessage('Sign in to save this project to your OneDrive profile.')
+      onOpenRequested?.()
+      return
+    }
+    await save(false, requestedName)
+  }
+
+  useEffect(() => {
+    if (!registerQuickSave) return
+    registerQuickSave((requestedName) => quickSaveRef.current(requestedName))
+    return () => { registerQuickSave(null) }
+  }, [registerQuickSave])
+
   const load = (row: CloudProjectRow) => run(async () => {
     if (!client) throw new Error('Supabase is not configured.')
     if (!window.confirm(`Open "${row.name}"? The current workspace will be replaced; save it first if needed.`)) return
+    setMessage(`Downloading "${row.name}" from OneDrive…`)
     const token = await getAccessToken()
-    const data = await getHubCloudProject(configuration.hubUrl, token, row.id)
+    const data = await getHubCloudProject(configuration.hubUrl, token, row.id, (pct) => {
+      setMessage(`Downloading "${row.name}" from OneDrive… ${pct}%`)
+    })
     if (await openProject(data.project)) {
       setCurrent({ id: data.id, name: data.name, updated_at: data.updated_at })
-      setMessage(`Opened "${data.name}".`)
+      const doneMsg = `Opened "${data.name}" from OneDrive.`
+      setMessage(doneMsg)
+      onNotice?.(doneMsg)
       onClose()
     }
   })

@@ -301,6 +301,10 @@ export default function App() {
   const registerDeleteActive = useCallback((fn: ((target: CloudProjectRow) => Promise<void>) | null) => {
     deleteActiveCloudRef.current = fn
   }, [])
+  const quickSaveCloudRef = useRef<((requestedName: string) => Promise<void>) | null>(null)
+  const registerQuickSave = useCallback((fn: ((requestedName: string) => Promise<void>) | null) => {
+    quickSaveCloudRef.current = fn
+  }, [])
   const chartTabList = useRef<HTMLDivElement>(null)
   const exportMenu = useRef<HTMLDivElement>(null)
   const exportMenuButton = useRef<HTMLButtonElement>(null)
@@ -2423,12 +2427,23 @@ export default function App() {
           <button className="top-quiet" disabled={projectBusy} onClick={() => { startNewProject() }}><FilePlus2 size={15} /> New project</button>
           <button className="top-quiet" disabled={projectBusy} onClick={() => projectInput.current?.click()}><FolderOpen size={15} /> Open project</button>
           <button className="top-quiet" disabled={projectBusy} onClick={() => setCloudOpen(true)}><FolderOpen size={15} /> Cloud projects</button>
-          <button className="top-quiet" disabled={Boolean(preprocessing || loading || gridDetecting || exporting || deletingProject)} onClick={() => void exportProject()}><ArrowDownToLine size={15} /> Save project</button>
+          <button
+            className="top-quiet"
+            disabled={Boolean(preprocessing || loading || gridDetecting || exporting || deletingProject)}
+            title="Save project to OneDrive under your signed-in profile"
+            onClick={() => {
+              if (quickSaveCloudRef.current) void quickSaveCloudRef.current(projectName)
+              else setCloudOpen(true)
+            }}
+          >
+            <ArrowDownToLine size={15} /> Save project
+          </button>
           <button className="top-quiet top-danger" disabled={projectBusy} onClick={requestDeleteProject} title={activeCloudProject ? `Delete cloud project "${activeCloudProject.name}"` : 'Delete current project'}><Trash2 size={15} /> Delete project</button>
           <div className="export-control" ref={exportMenu}>
             <button className="export-top export-main" onClick={() => { setExportMenuOpen(false); void exportExcel() }} disabled={projectBusy}><FileSpreadsheet size={15} /> Export Excel</button>
             <button ref={exportMenuButton} className="export-top export-toggle" aria-label="Other export formats" aria-expanded={exportMenuOpen} aria-controls="export-formats" disabled={projectBusy} onClick={() => setExportMenuOpen((open) => !open)}><ChevronDown size={15} /></button>
             {exportMenuOpen && <div className="export-menu" id="export-formats">
+              <button disabled={Boolean(preprocessing || loading || gridDetecting || exporting || deletingProject)} onClick={() => { setExportMenuOpen(false); void exportProject() }}>Export project (.json)</button>
               <button disabled={projectBusy || !activeDataset?.points.length} onClick={() => { setExportMenuOpen(false); exportDataset(activeDataset, 'csv') }}>CSV · current dataset</button>
               <button disabled={projectBusy} onClick={() => { setExportMenuOpen(false); exportAllJson() }}>JSON · current chart</button>
             </div>}
@@ -2856,7 +2871,7 @@ export default function App() {
             <section className="panel-section"><div className="section-heading"><div><span className="section-kicker">RECONSTRUCTION</span><h2>Line appearance</h2></div></div><p className="section-copy">Select axes in Process image, or use the leftmost vertical and lowest horizontal lines by default. Verify them against the scan.</p>{(['curve', 'grid', 'axis'] as const).map((kind) => <label className="format-control" key={kind}><span>{kind} color</span><input aria-label={`Reconstructed ${kind} color`} type="color" disabled={preprocessing} value={reconstructionColors[kind]} onChange={(event) => updateReconstructionAppearance({ ...reconstructionColors, [kind]: event.target.value }, reconstructionWidths)} /></label>)}{(['curve', 'grid'] as const).map((kind) => <label className="range-row" key={kind}><span>{kind === 'grid' ? 'Grid and axis' : 'Curve'} thickness</span><strong>{reconstructionWidths[kind]} px</strong><input aria-label={`Reconstructed ${kind} thickness`} type="range" min="0.5" max="8" step="0.5" disabled={preprocessing} value={reconstructionWidths[kind]} onChange={(event) => updateReconstructionAppearance(reconstructionColors, { ...reconstructionWidths, [kind]: Number(event.target.value) })} /></label>)}</section>
             <section className="panel-section"><div className="section-heading"><div><span className="section-kicker">CALIBRATION</span><h2>Marker appearance</h2></div></div><p className="section-copy">The selected calibration point uses this color. Confirmed calibration hides the markers.</p><label className="format-control"><span>Selected marker color</span><input aria-label="Selected calibration marker color" type="color" value={calibrationMarkerColor} onChange={(event) => setCalibrationMarkerColor(event.target.value)} /></label></section>
             <section className="panel-section"><div className="section-heading"><div><span className="section-kicker">IMAGE TOOLS</span><h2>Pre-processing</h2></div></div><p className="section-copy">Apply transforms to the source image before digitizing.</p><div className="settings-transform"><button onClick={() => void applyImageTransform('rotate-left')}><RotateCcw size={15} /> Rotate left</button><button onClick={() => void applyImageTransform('rotate-right')}><RotateCw size={15} /> Rotate right</button><button onClick={() => void applyImageTransform('flip-x')}><FlipHorizontal size={15} /> Flip horizontal</button><button onClick={() => void applyImageTransform('flip-y')}><FlipVertical size={15} /> Flip vertical</button></div></section>
-            <section className="panel-section"><div className="section-heading"><div><span className="section-kicker">PROJECT</span><h2>Export & restore</h2></div></div><p className="section-copy">Project files include the source image, calibration and all datasets.</p><button className="settings-action" disabled={projectBusy} onClick={() => { startNewProject() }}><FilePlus2 size={15} /> New project</button><button className="settings-action" onClick={() => void exportProject()}><ArrowDownToLine size={15} /> Save editable project</button><button className="settings-action" onClick={() => projectInput.current?.click()}><FolderOpen size={15} /> Open project file</button><button className="settings-action" onClick={exportAllJson}><FileJson2 size={15} /> Export all datasets as JSON</button><button className="settings-action settings-danger" disabled={projectBusy} onClick={requestDeleteProject}><Trash2 size={15} /> Delete project</button></section>
+            <section className="panel-section"><div className="section-heading"><div><span className="section-kicker">PROJECT</span><h2>Export & restore</h2></div></div><p className="section-copy">Project files include the source image, calibration and all datasets.</p><button className="settings-action" disabled={projectBusy} onClick={() => { startNewProject() }}><FilePlus2 size={15} /> New project</button><button className="settings-action" onClick={() => void exportProject()}><ArrowDownToLine size={15} /> Export project (.json)</button><button className="settings-action" onClick={() => projectInput.current?.click()}><FolderOpen size={15} /> Open project file</button><button className="settings-action" onClick={exportAllJson}><FileJson2 size={15} /> Export all datasets as JSON</button><button className="settings-action settings-danger" disabled={projectBusy} onClick={requestDeleteProject}><Trash2 size={15} /> Delete project</button></section>
             <section className="panel-section"><div className="section-heading"><div><span className="section-kicker">DIGITIZING</span><h2>Manual point editing</h2></div></div><p className="section-copy">By default, manually added points are inserted between their nearest X neighbors instead of appended to the end of the dataset.</p><label className="format-control"><span>Insert manual points between X neighbors</span><input aria-label="Settings insert manual points between X neighbors" type="checkbox" checked={insertPointsByX} onChange={(event) => setInsertPointsByX(event.target.checked)} /></label><label className="format-control"><span>Break dataset mode</span><select aria-label="Break dataset mode" value={breakDatasetMode} onChange={(event) => setBreakDatasetMode(event.target.value === 'segment' ? 'segment' : 'point')}><option value="point">At point (shared)</option><option value="segment">Between points</option></select></label><p className="section-copy">Snap-to-curve search radius: {Math.round(interactionModel.snapRadius)} px (adapts from manual drags &amp; snaps).</p></section>
             <section className="panel-section"><div className="section-heading"><div><span className="section-kicker">PRIVACY</span><h2>{onlineConfiguration.config ? 'Shared learning' : 'Local learning'}</h2></div></div>
               <p className="section-copy">{onlineConfiguration.config ? 'Learning syncs bounded numeric model updates (curve, point-spacing, and interaction AI) to OneDrive via HCNL Hub, never images or raw coordinates. Updates are queued offline in IndexedDB and synced automatically.' : 'Learning stores numeric models and interaction preferences locally in IndexedDB, not training images.'} Grid edits do not train the curve model. Review every result; Undo does not undo learning.</p>
@@ -2899,6 +2914,9 @@ export default function App() {
         onActiveProjectChange={setActiveCloudProject}
         onActiveProjectDeleted={handleActiveCloudProjectDeleted}
         registerDeleteActive={registerDeleteActive}
+        registerQuickSave={registerQuickSave}
+        onOpenRequested={() => setCloudOpen(true)}
+        onNotice={(msg) => showNotice(msg)}
       />
       <DeleteProjectDialog
         open={deleteProjectOpen}
