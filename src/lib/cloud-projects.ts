@@ -55,3 +55,89 @@ export async function deleteCloudProject(
   if (!data) throw new Error('This project was already deleted or could not be found.')
   return data
 }
+
+// --- Core Hub OneDrive Storage Helpers (authenticated via Supabase JWT) ---
+
+export type CloudProjectRecord = CloudProjectRow & { project: unknown }
+
+async function parseHubResponse<T>(response: Response, fallbackError: string): Promise<T> {
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const message =
+      payload && typeof payload === 'object' && 'error' in payload && typeof payload.error === 'string'
+        ? payload.error
+        : `${fallbackError} (HTTP ${response.status})`
+    throw new Error(message)
+  }
+  return payload as T
+}
+
+function hubHeaders(accessToken: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${accessToken}`,
+    'Content-Type': 'application/json',
+  }
+}
+
+export async function listHubCloudProjects(
+  hubUrl: string,
+  accessToken: string,
+): Promise<CloudProjectRow[]> {
+  const base = hubUrl.replace(/\/+$/, '')
+  const response = await fetch(`${base}/api/apps-storage/plot-digitizer/projects`, {
+    method: 'GET',
+    headers: hubHeaders(accessToken),
+  })
+  const data = await parseHubResponse<{ projects?: CloudProjectRow[] }>(response, 'Could not load cloud projects')
+  return Array.isArray(data.projects) ? data.projects : []
+}
+
+export async function getHubCloudProject(
+  hubUrl: string,
+  accessToken: string,
+  projectId: string,
+): Promise<CloudProjectRecord> {
+  const base = hubUrl.replace(/\/+$/, '')
+  const response = await fetch(`${base}/api/apps-storage/plot-digitizer/projects/${encodeURIComponent(projectId)}`, {
+    method: 'GET',
+    headers: hubHeaders(accessToken),
+  })
+  return parseHubResponse<CloudProjectRecord>(response, 'Could not open cloud project')
+}
+
+export async function writeHubCloudProject(
+  hubUrl: string,
+  accessToken: string,
+  name: string,
+  project: object,
+  target?: CloudProjectRow,
+): Promise<CloudProjectRow> {
+  const base = hubUrl.replace(/\/+$/, '')
+  if (target) {
+    const response = await fetch(`${base}/api/apps-storage/plot-digitizer/projects/${encodeURIComponent(target.id)}`, {
+      method: 'PATCH',
+      headers: hubHeaders(accessToken),
+      body: JSON.stringify({ name, project, expectedUpdatedAt: target.updated_at }),
+    })
+    return parseHubResponse<CloudProjectRow>(response, 'Could not overwrite cloud project')
+  }
+  const response = await fetch(`${base}/api/apps-storage/plot-digitizer/projects`, {
+    method: 'POST',
+    headers: hubHeaders(accessToken),
+    body: JSON.stringify({ name, project }),
+  })
+  return parseHubResponse<CloudProjectRow>(response, 'Could not save cloud project')
+}
+
+export async function deleteHubCloudProject(
+  hubUrl: string,
+  accessToken: string,
+  target: Pick<CloudProjectRow, 'id'>,
+): Promise<CloudProjectRow> {
+  const base = hubUrl.replace(/\/+$/, '')
+  const response = await fetch(`${base}/api/apps-storage/plot-digitizer/projects/${encodeURIComponent(target.id)}`, {
+    method: 'DELETE',
+    headers: hubHeaders(accessToken),
+  })
+  return parseHubResponse<CloudProjectRow>(response, 'Could not delete cloud project')
+}

@@ -4,18 +4,54 @@ import type { PointSpacingModel } from './point-spacing'
 import { isValidInteractionModel, isValidInteractionUpdatePayload } from './interaction-learning.ts'
 import type { InteractionModel } from './interaction-learning.ts'
 
-export interface OnlineLearningConfig { url: string; key: string }
+export interface OnlineLearningConfig { url: string; key: string; hubUrl?: string }
 
-export function readOnlineLearningConfig(url: string | undefined, key: string | undefined): OnlineLearningConfig | null {
-  if (!url && !key) return null
-  if (!url || !key) throw new Error('Both the Supabase URL and publishable key are required.')
-  if (!key.startsWith('sb_publishable_')) throw new Error('Use a Supabase publishable key, not a secret or legacy key.')
-  const parsed = new URL(url)
+export const DEFAULT_HUB_API_URL = 'https://hcnl-admin-hub.vercel.app'
+
+function parseSafeOrigin(raw: string, label: string): string {
+  const parsed = new URL(raw)
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname))) {
-    throw new Error('The Supabase URL must use HTTPS.')
+    throw new Error(`The ${label} must use HTTPS.`)
   }
-  if (parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/') throw new Error('Invalid Supabase project URL.')
-  return { url: parsed.origin, key }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/') {
+    throw new Error(`Invalid ${label}.`)
+  }
+  return parsed.origin
+}
+
+export function readOnlineLearningConfig(
+  url: string | undefined,
+  key: string | undefined,
+  hubUrl?: string | undefined,
+): OnlineLearningConfig | null {
+  const cleanUrl = url?.trim() ?? ''
+  const cleanKey = key?.trim() ?? ''
+  const cleanHub = hubUrl?.trim().replace(/\/+$/, '') ?? ''
+
+  if (!cleanUrl && !cleanKey) return null
+  if (!cleanUrl || !cleanKey) throw new Error('Both the Supabase URL and publishable key are required.')
+  if (!cleanKey.startsWith('sb_publishable_') && !cleanKey.startsWith('eyJ')) {
+    throw new Error('Use a Supabase publishable key, not a secret or legacy key.')
+  }
+  const origin = parseSafeOrigin(cleanUrl, 'Supabase URL')
+  if (cleanHub) {
+    const hubOrigin = parseSafeOrigin(cleanHub, 'Hub API URL')
+    return { url: origin, key: cleanKey, hubUrl: hubOrigin }
+  }
+  return { url: origin, key: cleanKey }
+}
+
+function resolveRpcEndpoint(config: OnlineLearningConfig, name: string): { endpoint: string; headers: Record<string, string> } {
+  if (config.hubUrl) {
+    return {
+      endpoint: `${config.hubUrl}/api/apps-storage/plot-digitizer/learning/${name}`,
+      headers: { 'Content-Type': 'application/json' },
+    }
+  }
+  return {
+    endpoint: `${config.url}/rest/v1/rpc/${name}`,
+    headers: { apikey: config.key, 'Content-Type': 'application/json' },
+  }
 }
 
 function validModel(value: unknown): value is LearningModel {
@@ -27,9 +63,10 @@ function validModel(value: unknown): value is LearningModel {
 }
 
 export async function callLearningRpc(config: OnlineLearningConfig, name: string, args: object): Promise<LearningModel> {
-  const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
+  const { endpoint, headers } = resolveRpcEndpoint(config, name)
+  const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { apikey: config.key, 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(args),
     signal: AbortSignal.timeout(15000),
   })
@@ -47,9 +84,10 @@ function validPointSpacingModel(value: unknown): value is PointSpacingModel {
 }
 
 export async function callPointSpacingRpc(config: OnlineLearningConfig, name: string, args: object): Promise<PointSpacingModel> {
-  const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
+  const { endpoint, headers } = resolveRpcEndpoint(config, name)
+  const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { apikey: config.key, 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(args),
     signal: AbortSignal.timeout(15000),
   })
@@ -60,9 +98,10 @@ export async function callPointSpacingRpc(config: OnlineLearningConfig, name: st
 }
 
 export async function callInteractionRpc(config: OnlineLearningConfig, name: string, args: object): Promise<InteractionModel> {
-  const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
+  const { endpoint, headers } = resolveRpcEndpoint(config, name)
+  const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { apikey: config.key, 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(args),
     signal: AbortSignal.timeout(15000),
   })

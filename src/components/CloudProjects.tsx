@@ -2,8 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import type { Session } from '@supabase/supabase-js'
 import { Trash2 } from 'lucide-react'
-import { readOnlineLearningConfig } from '../lib/online-learning'
-import { deleteCloudProject, writeCloudProject } from '../lib/cloud-projects'
+import { DEFAULT_HUB_API_URL, readOnlineLearningConfig } from '../lib/online-learning'
+import {
+  deleteHubCloudProject,
+  getHubCloudProject,
+  listHubCloudProjects,
+  writeHubCloudProject,
+} from '../lib/cloud-projects'
 import type { CloudProjectRow } from '../lib/cloud-projects'
 import DeleteProjectDialog from './DeleteProjectDialog'
 
@@ -22,10 +27,20 @@ type Props = {
 
 const configuration = (() => {
   try {
-    const config = readOnlineLearningConfig(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)
-    return { client: config ? createClient(config.url, config.key) : null, error: config ? '' : 'Configure the Supabase URL and publishable key first.' }
+    const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+    const hubUrl = import.meta.env.VITE_HUB_API_URL || DEFAULT_HUB_API_URL
+    const config = readOnlineLearningConfig(import.meta.env.VITE_SUPABASE_URL, supabaseKey, hubUrl)
+    return {
+      client: config ? createClient(config.url, config.key) : null,
+      hubUrl: config?.hubUrl ?? DEFAULT_HUB_API_URL,
+      error: config ? '' : 'Configure the Supabase URL and key first.',
+    }
   } catch (error) {
-    return { client: null, error: error instanceof Error ? error.message : 'Invalid Supabase configuration.' }
+    return {
+      client: null,
+      hubUrl: DEFAULT_HUB_API_URL,
+      error: error instanceof Error ? error.message : 'Invalid Supabase configuration.',
+    }
   }
 })()
 
@@ -86,28 +101,37 @@ export default function CloudProjects({
 
   useEffect(() => { onActiveProjectChangeRef.current?.(current) }, [current])
 
-  const listProjects = async () => {
+  const getAccessToken = async () => {
     if (!client) throw new Error('Supabase is not configured.')
-    const { data, error } = await client.from('plotline_projects').select('id,name,updated_at').order('updated_at', { ascending: false })
+    const { data, error } = await client.auth.getSession()
     if (error) throw error
+    const token = data.session?.access_token
+    if (!token) throw new Error('Sign in first.')
+    return token
+  }
+
+  const listProjects = async () => {
+    const token = await getAccessToken()
+    const data = await listHubCloudProjects(configuration.hubUrl, token)
     setProjects(data)
-    return data as CloudProjectRow[]
+    return data
   }
 
   useEffect(() => {
     if (!open || !session || !client) return
     let active = true
-    void client.from('plotline_projects').select('id,name,updated_at').order('updated_at', { ascending: false }).then(({ data, error }) => {
-      if (!active) return
-      if (error) setMessage(error.message)
-      else setProjects(data)
-    })
+    void listHubCloudProjects(configuration.hubUrl, session.access_token)
+      .then((data) => { if (active) setProjects(data) })
+      .catch((error) => {
+        if (active) setMessage(error instanceof Error ? error.message : 'Could not load cloud projects.')
+      })
     return () => { active = false }
-  }, [open, session?.user.id, client])
+  }, [open, session?.user.id, session?.access_token, client])
 
   const removeCloudProject = async (target: CloudProjectRow) => {
     if (!client || !session) throw new Error('Sign in before deleting a cloud project.')
-    await deleteCloudProject(client, target)
+    const token = await getAccessToken()
+    await deleteHubCloudProject(configuration.hubUrl, token, target)
     const wasCurrent = current?.id === target.id
     setProjects((rows) => rows.filter((row) => row.id !== target.id))
     if (wasCurrent) setCurrent(null)
@@ -152,11 +176,12 @@ export default function CloudProjects({
     const target = saveAs || !current ? rows.find((row) => row.name === projectName) : current
     if (target && !window.confirm(`Overwrite cloud project "${target.name}"? This replaces its saved data.`)) return
     const saved = await saveProject(projectName, async (project) => {
-      setCurrent(await writeCloudProject(client, session.user.id, projectName, project, target))
+      const token = await getAccessToken()
+      setCurrent(await writeHubCloudProject(configuration.hubUrl, token, projectName, project, target))
     })
     if (saved) {
       setCopyName(null)
-      setMessage(`Saved "${projectName}" to your account.`)
+      setMessage(`Saved "${projectName}" to OneDrive (HCNL Hub).`)
       try { await listProjects() }
       catch (error) {
         const detail = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : 'Unknown error'
@@ -168,8 +193,8 @@ export default function CloudProjects({
   const load = (row: CloudProjectRow) => run(async () => {
     if (!client) throw new Error('Supabase is not configured.')
     if (!window.confirm(`Open "${row.name}"? The current workspace will be replaced; save it first if needed.`)) return
-    const { data, error } = await client.from('plotline_projects').select('id,name,updated_at,project').eq('id', row.id).single()
-    if (error) throw error
+    const token = await getAccessToken()
+    const data = await getHubCloudProject(configuration.hubUrl, token, row.id)
     if (await openProject(data.project)) {
       setCurrent({ id: data.id, name: data.name, updated_at: data.updated_at })
       setMessage(`Opened "${data.name}".`)
