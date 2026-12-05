@@ -25,6 +25,7 @@ type Props = {
   onActiveProjectDeleted?: (project: CloudProjectRow) => void
   registerDeleteActive?: (fn: ((target: CloudProjectRow) => Promise<void>) | null) => void
   registerQuickSave?: (fn: ((requestedName: string) => Promise<void>) | null) => void
+  onImportLocal?: () => void
   onOpenRequested?: () => void
   onNotice?: (message: string) => void
 }
@@ -50,7 +51,7 @@ const configuration = (() => {
 
 export default function CloudProjects({
   open, onClose, name, resetKey, saveProject, openProject, newProject,
-  onActiveProjectChange, onActiveProjectDeleted, registerDeleteActive, registerQuickSave, onOpenRequested, onNotice,
+  onActiveProjectChange, onActiveProjectDeleted, registerDeleteActive, registerQuickSave, onImportLocal, onOpenRequested, onNotice,
 }: Props) {
   const client = configuration.client
   const [session, setSession] = useState<Session | null>(null)
@@ -297,27 +298,28 @@ export default function CloudProjects({
         if (event.shiftKey && index <= 0) { event.preventDefault(); focusable[focusable.length - 1].focus() }
         else if (!event.shiftKey && (index === -1 || index === focusable.length - 1)) { event.preventDefault(); focusable[0].focus() }
       }}>
-        <div className="cloud-heading"><h2 id="cloud-title">Cloud projects</h2><button onClick={onClose} disabled={busy} aria-label="Close cloud projects">×</button></div>
+        <div className="cloud-heading"><h2 id="cloud-title">OneDrive projects</h2><button onClick={onClose} disabled={busy} aria-label="Close OneDrive projects">×</button></div>
         {configuration.error && <p role="alert">{configuration.error}</p>}
         {client && !session && <form onSubmit={(event) => { event.preventDefault(); void authenticate(false) }}>
-          <p>Sign in to access your private projects.</p>
+          <p>Sign in with your HCNL account to open and save projects on OneDrive.</p>
           <label>Email<input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
           <label>Password<input type="password" required autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-          <div className="cloud-actions"><button disabled={busy} type="submit">Sign in</button><button disabled={busy || !email || !password} type="button" onClick={() => void authenticate(true)}>Create account</button></div>
+          <div className="cloud-actions"><button disabled={busy} type="submit">Sign in</button><button disabled={busy || !email || !password} type="button" onClick={() => void authenticate(true)}>Create account</button>{onImportLocal && <button disabled={busy} type="button" onClick={onImportLocal}>Import .json</button>}</div>
         </form>}
         {client && session && <>
-          <p>Signed in as {session.user.email}</p>
+          <p>Signed in as {session.user.email} · OneDrive</p>
           <div className="cloud-actions">
-            <button disabled={busy} onClick={() => { if (newProject()) { setCurrent(null); setCopyName(null); setDeleteTarget(null); onClose() } }}>New project</button>
+            <button disabled={busy} onClick={() => { if (newProject()) { setCurrent(null); setCopyName(null); setDeleteTarget(null); onClose() } }}>New</button>
             <button disabled={busy} onClick={() => void save(false, name)}>Save{current ? `: ${current.name}` : ''}</button>
             <button disabled={busy} onClick={() => setCopyName(name)}>Save as</button>
+            {onImportLocal && <button disabled={busy} type="button" onClick={onImportLocal}>Import .json</button>}
             <button disabled={busy} onClick={() => void run(async () => { const { error } = await client.auth.signOut(); if (error) throw error })}>Sign out</button>
           </div>
           {copyName !== null && <form onSubmit={(event) => { event.preventDefault(); void save(true, copyName) }}>
             <label>New project name<input autoFocus maxLength={200} required value={copyName} onChange={(event) => setCopyName(event.target.value)} /></label>
             <div className="cloud-actions"><button disabled={busy} type="submit">Save copy</button><button disabled={busy} type="button" onClick={() => setCopyName(null)}>Cancel</button></div>
           </form>}
-          <h3>Saved projects</h3>
+          <h3>Saved on OneDrive</h3>
           <div className="cloud-list">
             {projects.length ? projects.map((project) => (
               <div key={project.id} className={`cloud-project-row ${current?.id === project.id ? 'active' : ''}`}>
